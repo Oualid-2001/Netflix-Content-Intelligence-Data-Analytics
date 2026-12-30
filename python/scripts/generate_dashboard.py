@@ -30,9 +30,24 @@ def aggregate_data(
     titles = titles.copy()
     titles["date_added"] = pd.to_datetime(titles["date_added"], errors="coerce")
     titles["year_added"] = titles["date_added"].dt.year
+    titles["duration_value"] = pd.to_numeric(
+        titles["duration"].astype("string").str.extract(r"(\d+)")[0], errors="coerce"
+    )
     title_counts = titles["type"].value_counts()
     country_data = countries.merge(titles[["show_id", "type"]], on="show_id", validate="many_to_one")
     genre_data = genres.merge(titles[["show_id", "type"]], on="show_id", validate="many_to_one")
+
+    def top_credits(frame: pd.DataFrame, column: str) -> dict[str, int]:
+      credits = frame[["show_id", column]].dropna().copy()
+      credits[column] = credits[column].str.split(",")
+      credits = credits.explode(column)
+      credits[column] = credits[column].astype("string").str.strip()
+      credits = credits.loc[credits[column].ne("")]
+      return {
+        str(name): int(count)
+        for name, count in credits.groupby(column)["show_id"].nunique()
+        .sort_values(ascending=False).head(12).items()
+      }
 
     by_type: dict[str, object] = {}
     for content_type in CONTENT_TYPES:
@@ -57,7 +72,40 @@ def aggregate_data(
                 for name, count in genre_data.loc[genre_data["type"].eq(content_type)]
                 .groupby("genre")["show_id"].nunique().sort_values(ascending=False).head(12).items()
             },
+              "directors": top_credits(subset, "director"),
+              "cast": top_credits(subset, "cast"),
+            "description_chars_median": round(float(subset["description"].dropna().str.len().median()), 1),
         }
+
+    runtime_bins = pd.cut(
+        titles.loc[titles["type"].eq("Movie"), "duration_value"],
+        bins=[0, 90, 120, 150, float("inf")],
+        labels=["Up to 90 min", "91-120 min", "121-150 min", "151+ min"],
+        include_lowest=True,
+    )
+    season_values = titles.loc[titles["type"].eq("TV Show"), "duration_value"]
+    season_bins = pd.cut(
+        season_values,
+        bins=[0, 1, 2, float("inf")],
+        labels=["1 season", "2 seasons", "3+ seasons"],
+        include_lowest=True,
+    )
+    rating_table = pd.crosstab(titles["rating"].fillna("Missing"), titles["type"])
+    type_totals = titles["type"].value_counts()
+    rating_counts = {
+        content_type: {
+            str(rating): int(count)
+            for rating, count in rating_table[content_type].sort_values(ascending=False).items()
+        }
+        for content_type in CONTENT_TYPES
+    }
+    rating_shares = {
+        content_type: {
+            str(rating): round(float(count / type_totals[content_type] * 100), 2)
+            for rating, count in rating_table[content_type].items()
+        }
+        for content_type in CONTENT_TYPES
+    }
 
     all_added_years = titles["year_added"].dropna().astype(int)
     all_release_years = titles["release_year"].dropna().astype(int)
@@ -66,6 +114,26 @@ def aggregate_data(
     return {
         "content_types": list(CONTENT_TYPES),
         "by_type": by_type,
+        "movie_runtime": {
+            "median": float(titles.loc[titles["type"].eq("Movie"), "duration_value"].median()),
+            "mean": round(float(titles.loc[titles["type"].eq("Movie"), "duration_value"].mean()), 1),
+            "valid_count": int(titles.loc[titles["type"].eq("Movie"), "duration_value"].count()),
+            "buckets": {
+                str(name): int(count)
+            for name, count in runtime_bins.value_counts().reindex(runtime_bins.cat.categories, fill_value=0).items()
+            },
+        },
+        "tv_seasons": {
+            "median": float(season_values.median()),
+            "one_season_share": round(float(season_values.eq(1).mean() * 100), 1),
+            "valid_count": int(season_values.count()),
+            "buckets": {
+                str(name): int(count)
+            for name, count in season_bins.value_counts().reindex(season_bins.cat.categories, fill_value=0).items()
+            },
+        },
+        "rating_counts": rating_counts,
+        "rating_shares": rating_shares,
         "total_titles": int(len(titles)),
         "type_counts": {key: int(title_counts.get(key, 0)) for key in CONTENT_TYPES},
         "movie_share": round(100 * title_counts.get("Movie", 0) / max(len(titles), 1), 1),
@@ -136,7 +204,7 @@ HTML_TEMPLATE = r'''<!doctype html>
     h1 { max-width: 820px; margin: 0; font-family: var(--serif); font-weight: 500; font-size: clamp(40px, 6vw, 76px); line-height: .98; }
     .intro-copy { color: var(--muted); font-size: 13px; }
     .intro-copy strong { color: var(--ink); }
-    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 6px 0 32px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); }
+    .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 6px 0 32px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); }
     .kpi { min-height: 112px; padding: 18px 20px 16px 0; }
     .kpi + .kpi { border-left: 1px solid var(--line); padding-left: 22px; }
     .kpi-label { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; }
@@ -200,24 +268,32 @@ HTML_TEMPLATE = r'''<!doctype html>
       <div class="kpi"><span class="kpi-label">Movie share</span><span class="kpi-value">__MOVIE_SHARE__%</span><span class="kpi-note">of all catalog titles</span></div>
       <div class="kpi"><span class="kpi-label">Top listed country</span><span class="kpi-value">__TOP_COUNTRY__</span><span class="kpi-note">__TOP_COUNTRY_COUNT__ distinct titles</span></div>
       <div class="kpi"><span class="kpi-label">Top genre label</span><span class="kpi-value">__TOP_GENRE__</span><span class="kpi-note">__TOP_GENRE_COUNT__ distinct titles</span></div>
+      <div class="kpi"><span class="kpi-label">Median movie runtime</span><span class="kpi-value">__MOVIE_MEDIAN__ min</span><span class="kpi-note">__MOVIE_RUNTIME_COUNT__ movies with runtime</span></div>
+      <div class="kpi"><span class="kpi-label">TV shows with 1 season</span><span class="kpi-value">__TV_SINGLE_SHARE__%</span><span class="kpi-note">of titles with a season count</span></div>
     </section>
     <section id="catalog">
       <div class="controls">
         <div class="control-group"><label for="type-filter">Content format</label><select id="type-filter"><option value="All">All formats</option><option value="Movie">Movies</option><option value="TV Show">TV shows</option></select></div>
-        <span class="filter-note">Coverage: releases __RELEASE_MIN__–__RELEASE_MAX__ / additions __ADDED_MIN__–__ADDED_MAX__</span>
+        <span class="filter-note">Filter applies to trends, ratings, country, genre and credits. Runtime and seasons stay type-specific.</span>
       </div>
-      <div class="section-heading"><h2>Catalog mix and timing</h2><p>Change the format selector to filter the charts.</p></div>
+      <div class="section-heading"><h2>Catalog mix and content detail</h2><p>Format selector filters comparable content categories.</p></div>
       <div class="dashboard-grid">
         <article class="viz"><div class="viz-title"><h3>Format composition</h3><span>all titles</span></div><div class="plot" id="format-chart" aria-label="Donut chart showing title counts by format"></div></article>
         <article class="viz"><div class="viz-title"><h3>Titles added</h3><span>valid addition dates only</span></div><div class="plot" id="added-chart" aria-label="Line chart showing titles added per year"></div></article>
         <article class="viz wide"><div class="viz-title"><h3>Release-year distribution</h3><span>title count by release year</span></div><div class="plot tall" id="release-chart" aria-label="Line chart showing catalog counts by release year"></div></article>
+        <article class="viz"><div class="viz-title"><h3>Movie runtime</h3><span>__MOVIE_RUNTIME_COUNT__ valid movie durations</span></div><div class="plot" id="runtime-chart" aria-label="Bar chart showing movie runtime ranges"></div></article>
+        <article class="viz"><div class="viz-title"><h3>TV show seasons</h3><span>__TV_SEASON_COUNT__ valid season counts</span></div><div class="plot" id="season-chart" aria-label="Bar chart showing TV show season counts"></div></article>
+        <article class="viz wide"><div class="viz-title"><h3>Content ratings by format</h3><span>share within selected format; missing values included</span></div><div class="plot tall" id="rating-chart" aria-label="Grouped horizontal bars showing rating shares by content type"></div></article>
         <article class="viz" id="geography"><div class="viz-title"><h3>Top countries</h3><span>distinct titles per country</span></div><div class="plot tall" id="country-chart" aria-label="Horizontal bar chart showing the top countries"></div></article>
         <article class="viz"><div class="viz-title"><h3>Top genre labels</h3><span>distinct titles per genre</span></div><div class="plot tall" id="genre-chart" aria-label="Horizontal bar chart showing the top genres"></div></article>
+        <article class="viz"><div class="viz-title"><h3>Top directors</h3><span>distinct titles with a listed director</span></div><div class="plot tall" id="director-chart" aria-label="Horizontal bar chart showing the top directors"></div></article>
+        <article class="viz"><div class="viz-title"><h3>Top cast</h3><span>distinct titles with a listed cast member</span></div><div class="plot tall" id="cast-chart" aria-label="Horizontal bar chart showing the most credited cast members"></div></article>
+        <article class="viz wide"><div class="viz-title"><h3>Synopsis length</h3><span>median characters by format</span></div><div class="plot" id="synopsis-chart" aria-label="Bar chart showing median synopsis length by content type"></div></article>
       </div>
     </section>
     <section class="method" id="method">
-      <div><h2>What this analysis says</h2><p>The catalog contains __TOTAL__ titles. Movies make up __MOVIE_SHARE__% of the records. The leading country and genre are __TOP_COUNTRY__ and __TOP_GENRE__, respectively. Country and genre labels can overlap because a title may list more than one of each.</p></div>
-      <div><h2>Scope and caveats</h2><p>This is a snapshot of catalog metadata. Addition-year counts omit __MISSING_ADDED__ records without a valid date. The supplied file's original publisher and retrieval date have not been independently verified. These data do not measure viewing, engagement, licensing economics or causality.</p></div>
+      <div><h2>What this analysis says</h2><p>The catalog contains __TOTAL__ titles. Movies make up __MOVIE_SHARE__% of the records; median movie runtime is __MOVIE_MEDIAN__ minutes. __TV_SINGLE_SHARE__% of TV shows have one season. The leading country and genre are __TOP_COUNTRY__ and __TOP_GENRE__, respectively. Country and genre labels overlap because titles may list several values.</p></div>
+      <div><h2>Scope and caveats</h2><p>This is a snapshot of catalog metadata. Addition-year counts omit __MISSING_ADDED__ records without a valid date. Three misplaced duration values were recovered from the source rating field and cleared from ratings. The supplied file's provenance and retrieval date have not been independently verified. These data do not measure viewing, engagement, licensing economics or causality.</p></div>
     </section>
     <p class="source-line">Source file: user-provided Netflix titles CSV. Generated from the project's processed tables. Updated from the local data when the dashboard generator runs.</p>
   </main>
@@ -247,14 +323,34 @@ HTML_TEMPLATE = r'''<!doctype html>
         return { x: rows.map(row => Number(row[0])), y: rows.map(row => row[1]), type: 'scatter', mode: 'lines+markers', name: name === 'Movie' ? 'Movies' : 'TV shows', line: { color: colors[name], width: 2.5 }, marker: { size: 5 }, hovertemplate: '%{x}: %{y:,}<extra>%{fullData.name}</extra>' };
       });
     }
+    function ratingTraces(type) {
+      const selectedTypes = type === 'All' ? data.content_types : [type];
+      const totals = {};
+      selectedTypes.forEach(name => Object.entries(data.rating_counts[name]).forEach(([rating, count]) => totals[rating] = (totals[rating] || 0) + count));
+      const ratings = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
+      return selectedTypes.map(name => ({
+        x: ratings.map(rating => data.rating_shares[name][rating] || 0),
+        y: ratings,
+        type: 'bar',
+        orientation: 'h',
+        name: name === 'Movie' ? 'Movies' : 'TV shows',
+        marker: { color: colors[name] },
+        hovertemplate: '%{y}: %{x:.1f}% of %{fullData.name}<extra></extra>'
+      }));
+    }
     function draw(type) {
       Plotly.react('format-chart', [{ type: 'pie', hole: .67, labels: ['Movies', 'TV shows'], values: [data.type_counts.Movie, data.type_counts['TV Show']], sort: false, textinfo: 'label+percent', textposition: 'outside', marker: { colors: [colors.Movie, colors['TV Show']], line: { color: '#ffffff', width: 2 } }, hovertemplate: '%{label}: %{value:,} titles (%{percent})<extra></extra>' }], { ...base, showlegend: false, margin: { l: 24, r: 24, t: 16, b: 22 } }, config);
       Plotly.react('added-chart', lineTraces('added_years', type), { ...base, showlegend: true, legend: { orientation: 'h', y: 1.16, x: 0 }, xaxis: { ...base.xaxis, title: 'Catalog addition year', dtick: 2 }, yaxis: { ...base.yaxis, title: 'Titles added', rangemode: 'tozero' } }, config);
       Plotly.react('release-chart', lineTraces('release_years', type), { ...base, showlegend: true, legend: { orientation: 'h', y: 1.16, x: 0 }, xaxis: { ...base.xaxis, title: 'Release year', dtick: 5 }, yaxis: { ...base.yaxis, title: 'Catalog titles', rangemode: 'tozero' } }, config);
-      [['country-chart', 'countries', colors.blue], ['genre-chart', 'genres', colors.accent]].forEach(([id, key, color]) => {
+      Plotly.react('runtime-chart', [{ x: Object.keys(data.movie_runtime.buckets), y: Object.values(data.movie_runtime.buckets), type: 'bar', marker: { color: colors.Movie }, hovertemplate: '%{x}: %{y:,} movies<extra></extra>' }], { ...base, showlegend: false, xaxis: { ...base.xaxis, title: 'Runtime range' }, yaxis: { ...base.yaxis, title: 'Movies', rangemode: 'tozero' } }, config);
+      Plotly.react('season-chart', [{ x: Object.keys(data.tv_seasons.buckets), y: Object.values(data.tv_seasons.buckets), type: 'bar', marker: { color: colors['TV Show'] }, hovertemplate: '%{x}: %{y:,} TV shows<extra></extra>' }], { ...base, showlegend: false, xaxis: { ...base.xaxis, title: 'Season count' }, yaxis: { ...base.yaxis, title: 'TV shows', rangemode: 'tozero' } }, config);
+      Plotly.react('rating-chart', ratingTraces(type), { ...base, barmode: 'group', showlegend: true, legend: { orientation: 'h', y: 1.12, x: 0 }, margin: { l: 90, r: 18, t: 12, b: 42 }, xaxis: { ...base.xaxis, title: 'Share within format (%)', rangemode: 'tozero' }, yaxis: { ...base.yaxis, gridcolor: 'rgba(0,0,0,0)' } }, config);
+      [['country-chart', 'countries', colors.blue], ['genre-chart', 'genres', colors.accent], ['director-chart', 'directors', colors.teal], ['cast-chart', 'cast', colors.gold]].forEach(([id, key, color]) => {
         const rows = categorySeries(key, type);
         Plotly.react(id, [{ x: rows.map(row => row[1]), y: rows.map(row => row[0]), type: 'bar', orientation: 'h', marker: { color, cornerradius: 2 }, hovertemplate: '%{y}: %{x:,} distinct titles<extra></extra>' }], { ...base, showlegend: false, margin: { l: 150, r: 18, t: 8, b: 34 }, xaxis: { ...base.xaxis, title: 'Distinct titles', rangemode: 'tozero' }, yaxis: { ...base.yaxis, gridcolor: 'rgba(0,0,0,0)' } }, config);
       });
+      const selectedTypes = type === 'All' ? data.content_types : [type];
+      Plotly.react('synopsis-chart', [{ x: selectedTypes.map(name => name === 'Movie' ? 'Movies' : 'TV shows'), y: selectedTypes.map(name => data.by_type[name].description_chars_median), type: 'bar', marker: { color: selectedTypes.map(name => colors[name]) }, hovertemplate: '%{x}: %{y:.0f} median characters<extra></extra>' }], { ...base, showlegend: false, xaxis: { ...base.xaxis, title: 'Content type', gridcolor: 'rgba(0,0,0,0)' }, yaxis: { ...base.yaxis, title: 'Median description characters', rangemode: 'tozero' } }, config);
     }
     draw('All');
     document.getElementById('type-filter').addEventListener('change', event => draw(event.target.value));
@@ -276,6 +372,10 @@ def render_dashboard(data: dict[str, object]) -> str:
         "__TOP_COUNTRY_COUNT__": f"{data['top_country_count']:,}",
         "__TOP_GENRE__": str(data["top_genre"]),
         "__TOP_GENRE_COUNT__": f"{data['top_genre_count']:,}",
+        "__MOVIE_MEDIAN__": str(int(data["movie_runtime"]["median"])),
+        "__MOVIE_RUNTIME_COUNT__": f"{data['movie_runtime']['valid_count']:,}",
+        "__TV_SINGLE_SHARE__": str(data["tv_seasons"]["one_season_share"]),
+        "__TV_SEASON_COUNT__": f"{data['tv_seasons']['valid_count']:,}",
         "__RELEASE_MIN__": str(data["release_year_min"]),
         "__RELEASE_MAX__": str(data["release_year_max"]),
         "__ADDED_MIN__": str(data["added_year_min"]),

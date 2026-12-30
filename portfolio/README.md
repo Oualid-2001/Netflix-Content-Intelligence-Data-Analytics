@@ -1,12 +1,15 @@
 # Netflix Catalog Intelligence
 
-An interactive, portfolio-ready analysis of the supplied Netflix titles catalog. The dashboard explores catalog composition, release and addition timing, geography, genre labels, and key data-quality limitations.
+An interactive, portfolio-ready analysis of the supplied Netflix titles catalog. The dashboard explores catalog composition, movie runtime, TV seasons, rating mix, release and addition timing, geography, genres, directors, cast, synopsis length, and key data-quality limitations.
 
 ## Project snapshot
 
 - 8,807 cleaned titles: 6,131 movies and 2,676 TV shows.
 - Movies account for 69.62% of the cleaned catalog.
+- Movie runtime median is 98 minutes; 67% of TV shows list one season.
+- TV-MA is the most common rating in both formats (33.63% of movies; 42.79% of TV shows).
 - The most frequently listed country is the United States (3,690 distinct titles); the leading genre label is International Movies (2,752 distinct titles).
+- Processing normalizes five title-related tables: titles, countries, genres, directors, and cast members.
 - Director is missing for 2,634 source records (29.91%); country is missing for 831 (9.44%).
 - The SQLite integrity checks returned zero null IDs, duplicate IDs, invalid types, or unmatched dimension references.
 
@@ -30,7 +33,7 @@ python python/scripts/generate_dashboard.py
 
 ## Methods and caveats
 
-The pipeline standardizes text, dates, title types, and release years; removes duplicate identifiers; and splits country and genre fields into many-to-many tables. The exploratory notebook compares title release-year distributions with a Mann-Whitney test and examines rating/type association with a chi-square test. Statistical significance does not imply causality or business impact; inspect test assumptions and category conventions before interpretation.
+The pipeline standardizes text, dates, title types, and release years; removes duplicate identifiers; recovers three runtime values misplaced in the source rating field; and splits country, genre, director, and cast fields into many-to-many tables. The exploratory notebook compares title release-year distributions with a Mann-Whitney test and examines rating/type association with a chi-square test. Statistical significance does not imply causality or business impact; inspect test assumptions and category conventions before interpretation.
 
 The source file was user-provided. Its original publisher and retrieval date have not been independently verified. Confirm provenance and permitted use before public distribution. A native `.pbix` file is not included; create one in Power BI Desktop using the model notes and processed CSVs.
 

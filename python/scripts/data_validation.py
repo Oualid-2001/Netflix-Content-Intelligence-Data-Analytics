@@ -13,6 +13,8 @@ EXPECTED_FILES = {
     "netflix_cleaned.csv",
     "netflix_countries.csv",
     "netflix_genres.csv",
+    "netflix_directors.csv",
+    "netflix_cast.csv",
 }
 
 
@@ -25,6 +27,8 @@ def validate_outputs(output_dir: Path = OUTPUT_DIR) -> list[str]:
     titles = pd.read_csv(output_dir / "netflix_cleaned.csv")
     countries = pd.read_csv(output_dir / "netflix_countries.csv")
     genres = pd.read_csv(output_dir / "netflix_genres.csv")
+    directors = pd.read_csv(output_dir / "netflix_directors.csv")
+    cast = pd.read_csv(output_dir / "netflix_cast.csv")
 
     required = {"show_id", "type", "title", "release_year"}
     if not required.issubset(titles.columns):
@@ -36,12 +40,18 @@ def validate_outputs(output_dir: Path = OUTPUT_DIR) -> list[str]:
     invalid_types = sorted(set(titles["type"].dropna()) - {"Movie", "TV Show"})
     if invalid_types or titles["type"].isna().any():
         errors.append(f"Cleaned table contains invalid type values: {invalid_types}")
-    if countries.duplicated().any():
-        errors.append("Country table contains duplicate rows")
-    if genres.duplicated().any():
-        errors.append("Genre table contains duplicate rows")
+    misplaced_durations = titles["rating"].astype("string").str.fullmatch(r"\d+\s+min", case=False, na=False)
+    if misplaced_durations.any():
+        errors.append(f"Cleaned table contains {int(misplaced_durations.sum())} runtime values in rating")
     known_ids = set(titles["show_id"].dropna())
-    for name, dimension in (("country", countries), ("genre", genres)):
+    for name, dimension in (
+        ("country", countries),
+        ("genre", genres),
+        ("director", directors),
+        ("cast", cast),
+    ):
+        if dimension.duplicated().any():
+            errors.append(f"{name.title()} table contains duplicate rows")
         if "show_id" in dimension and not set(dimension["show_id"].dropna()).issubset(known_ids):
             errors.append(f"{name.title()} table contains unknown show_id values")
     return errors
@@ -53,7 +63,7 @@ def main() -> int:
         for error in errors:
             print(f"FAIL: {error}")
         return 1
-    print("PASS: processed title, country, and genre outputs are structurally valid.")
+    print("PASS: processed titles and country, genre, director, and cast dimensions are structurally valid.")
     return 0
 
 

@@ -13,3 +13,9 @@ FROM netflix_countries c LEFT JOIN netflix_titles t USING (show_id) WHERE t.show
 
 SELECT 'unmatched_genre' AS check_name, COUNT(*) AS issue_count
 FROM netflix_genres g LEFT JOIN netflix_titles t USING (show_id) WHERE t.show_id IS NULL;
+
+SELECT 'unmatched_director' AS check_name, COUNT(*) AS issue_count
+FROM netflix_directors d LEFT JOIN netflix_titles t USING (show_id) WHERE t.show_id IS NULL;
+
+SELECT 'unmatched_cast' AS check_name, COUNT(*) AS issue_count
+FROM netflix_cast c LEFT JOIN netflix_titles t USING (show_id) WHERE t.show_id IS NULL;

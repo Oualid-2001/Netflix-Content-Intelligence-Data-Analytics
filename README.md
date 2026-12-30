@@ -26,8 +26,10 @@ The pipeline writes:
 - `data/processed/netflix_cleaned.csv`
 - `data/processed/netflix_countries.csv`
 - `data/processed/netflix_genres.csv`
+- `data/processed/netflix_directors.csv`
+- `data/processed/netflix_cast.csv`
 
-Run the notebooks in `python/notebooks/` in order. `run_sql_analysis.py` loads the processed CSVs into an in-memory SQLite database and runs all SQL checks and analyses. `generate_deliverables.py` recreates the Excel workbooks, PDFs, and chart previews. `generate_dashboard.py` creates the self-contained interactive portfolio page at `portfolio/netflix_catalog_dashboard.html`.
+Run the notebooks in `python/notebooks/` in order. They analyze the full metadata set, including movie runtime, TV seasons, rating mix, genres, countries, cast, directors, synopsis length, release years, and addition years. `run_sql_analysis.py` loads the five processed CSVs into an in-memory SQLite database and runs all SQL checks and analyses. `generate_deliverables.py` recreates the Excel workbooks, PDFs, and chart previews. `generate_dashboard.py` creates the self-contained interactive portfolio page at `portfolio/netflix_catalog_dashboard.html`.
 
 ## Expected input
 

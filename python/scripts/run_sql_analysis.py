@@ -56,6 +56,12 @@ def main() -> None:
     pd.read_csv(DATA_DIR / "netflix_genres.csv").to_sql(
         "netflix_genres", connection, if_exists="append", index=False
     )
+    pd.read_csv(DATA_DIR / "netflix_directors.csv").to_sql(
+        "netflix_directors", connection, if_exists="append", index=False
+    )
+    pd.read_csv(DATA_DIR / "netflix_cast.csv").to_sql(
+        "netflix_cast", connection, if_exists="append", index=False
+    )
 
     for filename in (
         "02_data_quality_checks.sql",

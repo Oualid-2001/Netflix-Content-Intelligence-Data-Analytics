@@ -31,7 +31,9 @@ def load_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]
     titles = pd.read_csv(DATA_DIR / "netflix_cleaned.csv")
     countries = pd.read_csv(DATA_DIR / "netflix_countries.csv")
     genres = pd.read_csv(DATA_DIR / "netflix_genres.csv")
-    return raw, titles, countries, genres
+    directors = pd.read_csv(DATA_DIR / "netflix_directors.csv")
+    cast = pd.read_csv(DATA_DIR / "netflix_cast.csv")
+    return raw, titles, countries, genres, directors, cast
 
 
 def profile_fields(raw: pd.DataFrame) -> pd.DataFrame:
@@ -50,10 +52,13 @@ def build_summary(
     titles: pd.DataFrame,
     countries: pd.DataFrame,
     genres: pd.DataFrame,
+    directors: pd.DataFrame,
+    cast: pd.DataFrame,
 ) -> pd.DataFrame:
     invalid_types = int((~titles["type"].isin(["Movie", "TV Show"])).sum())
     unknown_ids = set(titles["show_id"].dropna())
     added = pd.to_datetime(titles["date_added"], errors="coerce")
+    misplaced_duration = raw["rating"].astype("string").str.fullmatch(r"\d+\s+min", case=False, na=False) & raw["duration"].isna()
     return pd.DataFrame(
         [
             ("Raw rows", len(raw)),
@@ -63,6 +68,11 @@ def build_summary(
             ("Duplicate source IDs", int(raw["show_id"].duplicated().sum())),
             ("Country associations", len(countries)),
             ("Genre associations", len(genres)),
+            ("Director associations", len(directors)),
+            ("Cast associations", len(cast)),
+                        ("Misplaced runtimes recovered", int(misplaced_duration.sum())),
+                        ("Cleaned missing rating values", int(titles["rating"].isna().sum())),
+                        ("Cleaned missing duration values", int(titles["duration"].isna().sum())),
             ("Missing country values", int(raw["country"].isna().sum())),
             ("Missing director values", int(raw["director"].isna().sum())),
             ("Missing date_added values", int(raw["date_added"].isna().sum())),
@@ -107,6 +117,90 @@ def annual_tables(titles: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     )
     added_counts["year_added"] = added_counts["year_added"].astype(int)
     return release_counts, added_counts
+
+
+def content_type_tables(
+    titles: pd.DataFrame,
+    countries: pd.DataFrame,
+    genres: pd.DataFrame,
+) -> dict[str, pd.DataFrame]:
+    analysis = titles.copy()
+    analysis["duration_value"] = pd.to_numeric(
+        analysis["duration"].astype("string").str.extract(r"(\d+)")[0], errors="coerce"
+    )
+    analysis["description_chars"] = analysis["description"].fillna("").str.len()
+    format_rows = []
+    for content_type, subset in analysis.groupby("type", sort=True):
+        duration = subset["duration_value"].dropna()
+        format_rows.append(
+            {
+                "type": content_type,
+                "titles": len(subset),
+                "catalog_share_pct": round(len(subset) / len(analysis) * 100, 2),
+                "rating_missing": int(subset["rating"].isna().sum()),
+                "median_release_year": subset["release_year"].median(),
+                "median_runtime_minutes": duration.median() if content_type == "Movie" else pd.NA,
+                "mean_runtime_minutes": round(duration.mean(), 1) if content_type == "Movie" else pd.NA,
+                "median_seasons": duration.median() if content_type == "TV Show" else pd.NA,
+                "one_season_share_pct": round(duration.eq(1).mean() * 100, 2) if content_type == "TV Show" else pd.NA,
+                "median_description_chars": subset["description_chars"].median(),
+            }
+        )
+    format_summary = pd.DataFrame(format_rows)
+
+    runtime = analysis.loc[analysis["type"].eq("Movie"), "duration_value"]
+    runtime_labels = ["Up to 90 min", "91-120 min", "121-150 min", "151+ min"]
+    runtime_groups = pd.cut(runtime, bins=[0, 90, 120, 150, float("inf")], labels=runtime_labels, include_lowest=True)
+    movie_runtime = runtime_groups.value_counts().reindex(runtime_labels, fill_value=0).rename_axis("runtime_band").reset_index(name="movies")
+    movie_runtime["share_pct"] = (movie_runtime["movies"] / max(runtime.count(), 1) * 100).round(2)
+
+    seasons = analysis.loc[analysis["type"].eq("TV Show"), "duration_value"]
+    season_labels = ["1 season", "2 seasons", "3+ seasons"]
+    season_groups = pd.cut(seasons, bins=[0, 1, 2, float("inf")], labels=season_labels, include_lowest=True)
+    tv_seasons = season_groups.value_counts().reindex(season_labels, fill_value=0).rename_axis("season_band").reset_index(name="tv_shows")
+    tv_seasons["share_pct"] = (tv_seasons["tv_shows"] / max(seasons.count(), 1) * 100).round(2)
+
+    rating_counts = pd.crosstab(analysis["type"], analysis["rating"].fillna("Missing")).rename_axis("type").reset_index()
+    rating_shares = pd.crosstab(analysis["type"], analysis["rating"].fillna("Missing"), normalize="index").mul(100).round(2).rename_axis("type").reset_index()
+    rating_counts = rating_counts.melt(id_vars="type", var_name="rating", value_name="titles")
+    rating_shares = rating_shares.melt(id_vars="type", var_name="rating", value_name="share_pct")
+    ratings_by_type = rating_counts.merge(rating_shares, on=["type", "rating"])
+
+    def dimension_counts(dimension: pd.DataFrame, label: str) -> pd.DataFrame:
+        merged = dimension.merge(analysis[["show_id", "type"]], on="show_id", validate="many_to_one")
+        return (
+            merged.groupby(["type", label])["show_id"].nunique()
+            .rename("distinct_titles").reset_index().sort_values(["type", "distinct_titles"], ascending=[True, False])
+        )
+
+    credits = []
+    for column in ("director", "cast"):
+        people = analysis[["show_id", "type", column]].dropna().copy()
+        people[column] = people[column].str.split(",")
+        people = people.explode(column)
+        people[column] = people[column].astype("string").str.strip()
+        people = people.loc[people[column].ne("")]
+        top_people = (
+            people.groupby(["type", column])["show_id"].nunique()
+            .rename("distinct_titles").reset_index().sort_values("distinct_titles", ascending=False)
+            .groupby("type", sort=False).head(10)
+        )
+        top_people = top_people.rename(columns={column: "name"})
+        top_people.insert(1, "credit_type", column)
+        credits.append(top_people)
+
+    synopsis = analysis.groupby("type")["description_chars"].agg(["count", "median", "mean", "min", "max"]).reset_index()
+    synopsis["mean"] = synopsis["mean"].round(1)
+    return {
+        "Format_Comparison": format_summary,
+        "Movie_Runtime": movie_runtime,
+        "TV_Seasons": tv_seasons,
+        "Ratings_By_Type": ratings_by_type.sort_values(["type", "share_pct"], ascending=[True, False]),
+        "Genres_By_Type": dimension_counts(genres, "genre"),
+        "Countries_By_Type": dimension_counts(countries, "country"),
+        "Top_Directors_Cast": pd.concat(credits, ignore_index=True),
+        "Synopsis_Length": synopsis,
+    }
 
 
 def style_workbook(path: Path) -> None:
@@ -170,9 +264,24 @@ def save_previews(
     figure.savefig(preview_dir / "overview.png", dpi=160, bbox_inches="tight")
     plt.close(figure)
 
-    figure, axis = plt.subplots(figsize=(10, 7))
-    make_bar(axis, genre_counts, "TOP GENRES | DISTINCT TITLES")
-    axis.set_xlabel("Distinct titles")
+    figure, axes = plt.subplots(2, 2, figsize=(12, 8))
+    make_bar(axes[0, 0], genre_counts, "Top genres | distinct titles")
+    duration_values = pd.to_numeric(titles["duration"].astype("string").str.extract(r"(\d+)")[0], errors="coerce")
+    runtime = duration_values.loc[titles["type"].eq("Movie")]
+    runtime_bands = pd.cut(runtime, [0, 90, 120, 150, float("inf")], labels=["Up to 90 min", "91-120 min", "121-150 min", "151+ min"], include_lowest=True)
+    make_bar(axes[0, 1], runtime_bands.value_counts().rename_axis("runtime band"), "Movie runtime | minutes")
+    seasons = duration_values.loc[titles["type"].eq("TV Show")]
+    season_bands = pd.cut(seasons, [0, 1, 2, float("inf")], labels=["1 season", "2 seasons", "3+ seasons"], include_lowest=True)
+    make_bar(axes[1, 0], season_bands.value_counts().rename_axis("TV seasons"), "TV show season count", "#087F8C")
+    rating_counts = pd.crosstab(titles["rating"].fillna("Missing"), titles["type"])
+    rating_share = pd.crosstab(titles["rating"].fillna("Missing"), titles["type"], normalize="columns").mul(100)
+    top_ratings = rating_counts.sum(axis=1).nlargest(8).index
+    rating_share.loc[top_ratings].plot.barh(ax=axes[1, 1], color=[RED, "#087F8C"])
+    axes[1, 1].set_title("Top ratings by format (%)", loc="left", color=INK, fontsize=12, fontweight="bold")
+    axes[1, 1].grid(axis="x", color="#E5E5E5", linewidth=0.7)
+    axes[1, 1].set_axisbelow(True)
+    axes[1, 1].spines[["top", "right", "left"]].set_visible(False)
+    axes[1, 1].legend(frameon=False, fontsize=8)
     figure.tight_layout()
     figure.savefig(preview_dir / "content_analysis.png", dpi=160, bbox_inches="tight")
     plt.close(figure)
@@ -218,6 +327,8 @@ def save_executive_summary(
         figure.text(0.66, 0.75, f"{int(quality.loc[quality.metric.eq('Rows removed'), 'value'].iloc[0]):,}\nROWS REMOVED", fontsize=20, color=INK, fontweight="bold", va="top")
         top_country = country_counts.iloc[0]
         top_genre = genre_counts.iloc[0]
+        movie_runtime = pd.to_numeric(titles.loc[titles["type"].eq("Movie"), "duration"].astype("string").str.extract(r"(\d+)")[0], errors="coerce")
+        show_seasons = pd.to_numeric(titles.loc[titles["type"].eq("TV Show"), "duration"].astype("string").str.extract(r"(\d+)")[0], errors="coerce")
         figure.text(
             0.08,
             0.60,
@@ -225,6 +336,7 @@ def save_executive_summary(
             f"- Movies are {movie_share:.1f}% of this catalog snapshot.\n"
             f"- {top_country['country']} is the most frequently listed country ({int(top_country['distinct_titles']):,} titles).\n"
             f"- {top_genre['genre']} is the most frequently listed genre ({int(top_genre['distinct_titles']):,} titles).\n"
+            f"- Median movie runtime is {movie_runtime.median():.0f} minutes; {show_seasons.eq(1).mean() * 100:.1f}% of TV shows list one season.\n"
             f"- Director is the most incomplete field ({int(profile.loc[profile.field.eq('director'), 'missing_pct'].iloc[0]):.2f}% missing).",
             fontsize=12,
             color=INK,
@@ -263,6 +375,7 @@ def save_presentation(
     release_counts: pd.DataFrame,
     added_counts: pd.DataFrame,
     profile: pd.DataFrame,
+    type_tables: dict[str, pd.DataFrame],
 ) -> None:
     total = len(titles)
     with PdfPages(path) as pdf:
@@ -280,6 +393,27 @@ def save_presentation(
             axes[1].plot(group["year_added"], group["titles_added"], label=label, linewidth=2, color=RED if label == "Movie" else "#555555")
         axes[1].set_title("Titles added by year", loc="left", color=INK, fontweight="bold")
         axes[1].legend(frameon=False)
+        figure.tight_layout()
+        pdf.savefig(figure, bbox_inches="tight")
+        plt.close(figure)
+
+        figure, axes = plt.subplots(1, 3, figsize=(13.33, 7.5))
+        runtime = type_tables["Movie_Runtime"].set_index("runtime_band")["movies"]
+        seasons = type_tables["TV_Seasons"].set_index("season_band")["tv_shows"]
+        make_bar(axes[0], runtime, "Movie runtime (minutes)")
+        make_bar(axes[1], seasons, "TV show seasons", "#087F8C")
+        ratings = type_tables["Ratings_By_Type"]
+        top_ratings = ratings.groupby("rating")["titles"].sum().nlargest(8).index
+        rating_share = ratings.loc[ratings["rating"].isin(top_ratings)].pivot(
+            index="rating", columns="type", values="share_pct"
+        ).fillna(0)
+        rating_share.plot.barh(ax=axes[2], color=[RED, "#087F8C"])
+        axes[2].set_title("Top ratings by format (%)", loc="left", color=INK, fontsize=12, fontweight="bold")
+        axes[2].set_xlabel("Share within format")
+        axes[2].grid(axis="x", color="#E5E5E5", linewidth=0.7)
+        axes[2].set_axisbelow(True)
+        axes[2].spines[["top", "right", "left"]].set_visible(False)
+        axes[2].legend(frameon=False, fontsize=8)
         figure.tight_layout()
         pdf.savefig(figure, bbox_inches="tight")
         plt.close(figure)
@@ -306,11 +440,12 @@ def save_presentation(
 def main() -> None:
     EXCEL_DIR.mkdir(parents=True, exist_ok=True)
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    raw, titles, countries, genres = load_data()
+    raw, titles, countries, genres, directors, cast = load_data()
     profile = profile_fields(raw)
-    quality = build_summary(raw, titles, countries, genres)
+    quality = build_summary(raw, titles, countries, genres, directors, cast)
     type_counts, ratings, country_counts, genre_counts = category_tables(titles, countries, genres)
     release_counts, added_counts = annual_tables(titles)
+    type_tables = content_type_tables(titles, countries, genres)
     quality_checks = quality.rename(columns={"metric": "check", "value": "result"})
 
     write_workbook(
@@ -320,6 +455,7 @@ def main() -> None:
             "Field_Profile": profile,
             "Type_Counts": type_counts,
             "Release_Years": release_counts,
+            **type_tables,
         },
     )
     write_workbook(
@@ -330,6 +466,8 @@ def main() -> None:
             "Validation_Checks": quality_checks,
             "Type_Counts": type_counts,
             "Rating_Counts": ratings,
+            "Format_Comparison": type_tables["Format_Comparison"],
+            "Ratings_By_Type": type_tables["Ratings_By_Type"],
         },
     )
     save_previews(titles, countries, genres, release_counts, added_counts)
@@ -351,6 +489,7 @@ def main() -> None:
         release_counts,
         added_counts,
         profile,
+        type_tables,
     )
     movie_years = titles.loc[titles["type"].eq("Movie"), "release_year"]
     show_years = titles.loc[titles["type"].eq("TV Show"), "release_year"]

@@ -24,5 +24,17 @@ CREATE TABLE IF NOT EXISTS netflix_genres (
     PRIMARY KEY (show_id, genre)
 );
 
+CREATE TABLE IF NOT EXISTS netflix_directors (
+    show_id TEXT NOT NULL REFERENCES netflix_titles(show_id),
+    director TEXT NOT NULL,
+    PRIMARY KEY (show_id, director)
+);
+
+CREATE TABLE IF NOT EXISTS netflix_cast (
+    show_id TEXT NOT NULL REFERENCES netflix_titles(show_id),
+    cast_member TEXT NOT NULL,
+    PRIMARY KEY (show_id, cast_member)
+);
+
 CREATE INDEX IF NOT EXISTS idx_netflix_titles_release_year ON netflix_titles(release_year);
 CREATE INDEX IF NOT EXISTS idx_netflix_titles_type ON netflix_titles(type);

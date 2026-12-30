@@ -60,6 +60,12 @@ def clean_titles(frame: pd.DataFrame) -> pd.DataFrame:
         cleaned[column] = cleaned[column].astype("string").str.strip()
         cleaned[column] = cleaned[column].replace("", pd.NA)
 
+    if {"rating", "duration"}.issubset(cleaned.columns):
+        misplaced_duration = cleaned["rating"].str.fullmatch(r"\d+\s+min", case=False, na=False)
+        recoverable_duration = misplaced_duration & cleaned["duration"].isna()
+        cleaned.loc[recoverable_duration, "duration"] = cleaned.loc[recoverable_duration, "rating"]
+        cleaned.loc[recoverable_duration, "rating"] = pd.NA
+
     cleaned = cleaned.drop_duplicates(subset="show_id", keep="first")
     cleaned["release_year"] = pd.to_numeric(cleaned["release_year"], errors="coerce").astype("Int64")
 
@@ -88,12 +94,20 @@ def run_pipeline(input_path: Path = DEFAULT_INPUT, output_dir: Path = DEFAULT_OU
     cleaned = clean_titles(raw)
     countries = split_dimension(cleaned, "country", "country")
     genres = split_dimension(cleaned, "listed_in", "genre")
+    directors = split_dimension(cleaned, "director", "director")
+    cast = split_dimension(cleaned, "cast", "cast_member")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     cleaned.to_csv(output_dir / "netflix_cleaned.csv", index=False)
     countries.to_csv(output_dir / "netflix_countries.csv", index=False)
     genres.to_csv(output_dir / "netflix_genres.csv", index=False)
-    print(f"Wrote {len(cleaned):,} titles, {len(countries):,} country rows, and {len(genres):,} genre rows to {output_dir}")
+    directors.to_csv(output_dir / "netflix_directors.csv", index=False)
+    cast.to_csv(output_dir / "netflix_cast.csv", index=False)
+    print(
+        f"Wrote {len(cleaned):,} titles, {len(countries):,} country rows, "
+        f"{len(genres):,} genre rows, {len(directors):,} director rows, "
+        f"and {len(cast):,} cast rows to {output_dir}"
+    )
 
 
 def main() -> None:
