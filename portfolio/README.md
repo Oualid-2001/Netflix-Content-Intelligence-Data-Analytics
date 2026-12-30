@@ -35,7 +35,7 @@ python python/scripts/generate_dashboard.py
 
 The pipeline standardizes text, dates, title types, and release years; removes duplicate identifiers; recovers three runtime values misplaced in the source rating field; and splits country, genre, director, and cast fields into many-to-many tables. The exploratory notebook compares title release-year distributions with a Mann-Whitney test and examines rating/type association with a chi-square test. Statistical significance does not imply causality or business impact; inspect test assumptions and category conventions before interpretation.
 
-The source file was user-provided. Its original publisher and retrieval date have not been independently verified. Confirm provenance and permitted use before public distribution. A native `.pbix` file is not included; create one in Power BI Desktop using the model notes and processed CSVs.
+The source is attributed to [Kaggle's `shivamb/netflix-shows`](https://www.kaggle.com/datasets/shivamb/netflix-shows), listed as CC0: Public Domain. The local file matches its schema and row count, though the exact version was not independently byte-matched. A native `.pbix` file is not included; create one in Power BI Desktop using the model notes and included processed CSVs.
 
 ## Portfolio summary
 

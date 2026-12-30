@@ -4,7 +4,7 @@ A reproducible project for profiling, cleaning, exploring, and analyzing the sup
 
 ## Project status
 
-The source CSV and processed row-level CSVs are intentionally excluded from GitHub because the supplied file's provenance and redistribution terms have not been verified. Excel workbooks, PDF reports, a self-contained interactive portfolio dashboard at `portfolio/netflix_catalog_dashboard.html`, and Python-generated chart previews are included. The audit workbook contains aggregate profiles, not a copy of the raw records. A native `.pbix` report still needs to be assembled in Power BI Desktop; the PNGs in `powerbi/screenshots/` are reference charts, not screenshots captured from Power BI.
+The source dataset and all five processed CSVs are included. The source matches the 8,807-row, 12-column Kaggle `shivamb/netflix-shows` dataset, whose page lists CC0: Public Domain. Excel workbooks, PDF reports, a self-contained interactive portfolio dashboard at `portfolio/netflix_catalog_dashboard.html`, and Python-generated chart previews are also included. The audit workbook contains aggregate profiles, not a second copy of the raw records. A native `.pbix` report still needs to be assembled in Power BI Desktop; the PNGs in `powerbi/screenshots/` are reference charts, not screenshots captured from Power BI.
 
 ## Quick start
 
@@ -12,7 +12,7 @@ The source CSV and processed row-level CSVs are intentionally excluded from GitH
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python python/scripts/data_pipeline.py --download
+python python/scripts/data_pipeline.py
 python python/scripts/data_validation.py
 python python/scripts/run_sql_analysis.py
 python python/scripts/generate_deliverables.py
@@ -33,13 +33,13 @@ Run the notebooks in `python/notebooks/` in order. They analyze the full metadat
 
 ## Expected input
 
-The `--download` flag retrieves `netflix_titles.csv` from the latest `shivamb/netflix-shows` Kaggle dataset version and saves it at `data/raw/netflix_titles.csv`. Kaggle may require account credentials or API access to be configured. If you have a licensed local copy already, put it at that path and run the pipeline without `--download`.
+The included source is attributed to [Kaggle's Netflix Movies and TV Shows dataset](https://www.kaggle.com/datasets/shivamb/netflix-shows), listed as CC0: Public Domain. The optional `--download` flag retrieves the latest Kaggle copy and may require Kaggle API access. To use another licensed copy, replace `data/raw/netflix_titles.csv` and rerun the pipeline.
 
 The input is a CSV with the common Netflix titles fields, including `show_id`, `type`, `title`, `director`, `cast`, `country`, `date_added`, `release_year`, `rating`, `duration`, `listed_in`, and `description`. The pipeline tolerates absent optional columns but requires `show_id`, `type`, `title`, and `release_year`.
 
 ## Structure
 
-- `data/`: raw input and processed tables (CSV files are not tracked)
+- `data/`: CC0-attributed raw input and five processed tables
 - `python/`: repeatable pipeline, validation, and analysis notebooks
 - `sql/`: schema, quality checks, transformations, and business analysis
 - `excel/`: generated audit and data-quality workbooks

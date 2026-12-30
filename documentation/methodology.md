@@ -11,4 +11,4 @@
 8. Load the processed title and dimension CSVs into SQLite and run the quality checks before using the analysis queries.
 9. Recreate Excel and PDF deliverables from `python/scripts/generate_deliverables.py`; dashboard PNGs are Python-generated chart previews, not Power BI screenshots.
 
-Dataset source: user-provided `netflix_titles.csv`. The file's original publisher and retrieval date were not independently verified. Confirm provenance and permitted use before external publication. The analysis used 8,807 source rows.
+Dataset source attribution: [Kaggle `shivamb/netflix-shows`](https://www.kaggle.com/datasets/shivamb/netflix-shows), whose dataset page lists CC0: Public Domain. The local file matches the 8,807-row, 12-column schema; its exact Kaggle version and retrieval date were not independently byte-matched. The analysis used 8,807 source rows.
