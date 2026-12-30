@@ -6,6 +6,10 @@ A reproducible project for profiling, cleaning, exploring, and analyzing the sup
 
 The source dataset and all five processed CSVs are included. The source matches the 8,807-row, 12-column Kaggle `shivamb/netflix-shows` dataset, whose page lists CC0: Public Domain. Excel workbooks, PDF reports, a self-contained interactive portfolio dashboard at `portfolio/netflix_catalog_dashboard.html`, and Python-generated chart previews are also included. The audit workbook contains aggregate profiles, not a second copy of the raw records. A native `.pbix` report still needs to be assembled in Power BI Desktop; the PNGs in `powerbi/screenshots/` are reference charts, not screenshots captured from Power BI.
 
+## Live dashboard
+
+The GitHub Pages workflow publishes the interactive dashboard as the website homepage: [Open the Netflix catalog dashboard](https://oualid-2001.github.io/Netflix-Content-Intelligence-Data-Analytics/).
+
 ## Quick start
 
 ```bash

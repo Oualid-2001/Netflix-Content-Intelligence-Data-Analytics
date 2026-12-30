@@ -19,6 +19,8 @@ These are descriptive counts from a catalog snapshot. They do not measure viewin
 
 Open [netflix_catalog_dashboard.html](netflix_catalog_dashboard.html) in a browser. It is self-contained, responsive, and filters the charts by content format. Rebuild it from the project root with:
 
+The live GitHub Pages version is available at [Netflix Catalog Intelligence](https://oualid-2001.github.io/Netflix-Content-Intelligence-Data-Analytics/).
+
 ```bash
 python python/scripts/generate_dashboard.py
 ```
