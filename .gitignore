@@ -1,0 +1,9 @@
+.DS_Store
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+data/raw/*.csv
+data/processed/*.csv
+powerbi/*.pbix

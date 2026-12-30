@@ -1,0 +1,9 @@
+pandas>=2.0,<3.0
+numpy>=1.24,<3.0
+matplotlib>=3.7,<4.0
+seaborn>=0.12,<1.0
+scipy>=1.10,<2.0
+jupyter>=1.0,<2.0
+openpyxl>=3.1,<4.0
+kagglehub[pandas-datasets]>=0.3.12
+plotly>=6.0,<7.0

@@ -1,0 +1,13 @@
+# Methodology
+
+1. Preserve the supplied raw CSV unchanged.
+2. Profile field types, missing values, uniqueness, and category distributions before cleaning.
+3. Trim text fields, map blank strings to missing values, keep the first row for duplicate `show_id`, parse `release_year` as an integer, and parse `date_added` where possible.
+4. Exclude rows missing required identifiers, title type, title name, or release year from the cleaned table. Review the exclusion count before interpreting results.
+5. Split comma-separated country and genre values into title-to-dimension tables. These tables are many-to-many and must be counted with distinct title identifiers.
+6. Use descriptive statistics and clearly label denominators. Do not interpret catalog presence as viewership or popularity.
+
+7. Load the processed title and dimension CSVs into SQLite and run the quality checks before using the analysis queries.
+8. Recreate Excel and PDF deliverables from `python/scripts/generate_deliverables.py`; dashboard PNGs are Python-generated chart previews, not Power BI screenshots.
+
+Dataset source: user-provided `netflix_titles.csv`. The file's original publisher and retrieval date were not independently verified. Confirm provenance and permitted use before external publication. The analysis used 8,807 source rows.
